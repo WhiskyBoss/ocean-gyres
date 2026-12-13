@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>海洋環流與科氏力 Ocean Gyres — 示意模型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#08141d;color:#e3f0f6}
+header,main,footer{max-width:1060px;margin:auto;padding:16px}h1{margin:4px 0;font-size:1.55rem}.sub{color:#9db8c6;line-height:1.7}
+main{display:grid;gap:14px;padding-top:0}.card{background:#0e2231;border:1px solid #1e3d52;border-radius:14px;padding:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}button,select,input{font:inherit}
+button{background:#0f5d73;color:#fff;border:1px solid #1b87a3;border-radius:9px;padding:8px 12px;cursor:pointer}
+button:hover{background:#e08a2e;border-color:#e08a2e}button[aria-pressed="true"]{background:#e08a2e;border-color:#e08a2e}
+label{font-size:.9rem;color:#bfd6e2}input[type=range]{accent-color:#e08a2e}
+.mapwrap{position:relative;width:100%;aspect-ratio:360/164;background:#0a2e47;border-radius:12px;overflow:hidden}
+.mapwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#particles{cursor:crosshair}
+.legend{display:flex;align-items:center;gap:8px;font-size:.82rem;color:#9db8c6;flex-wrap:wrap}
+.legend .bar{flex:1;min-width:140px;height:12px;border-radius:6px;background:linear-gradient(90deg,#2b6cb0,#2fb3c9,#7ed957,#ffd23f,#ff7a3c,#e83a30)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#0a1b28;border-radius:10px;padding:10px}.stat b{font-size:1.22rem;display:block;color:#ffb27a;word-break:break-all}
+.stat span{font-size:.8rem;color:#9db8c6}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:6px 8px;border-bottom:1px solid #1e3d52;text-align:left}
+th{color:#9db8c6}.warm{color:#ff9d6b}.cold{color:#7cc7ff}
+.curbtns{display:flex;flex-wrap:wrap;gap:7px}.curbtns button{padding:5px 10px;font-size:.85rem;border-radius:999px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+#ekmanCv{width:100%;max-width:320px;aspect-ratio:1;background:#0a1b28;border-radius:12px;display:block;margin:auto}
+.note{background:#13293a;border-left:4px solid #e08a2e;border-radius:8px;padding:10px 12px;line-height:1.7;color:#cfe2ec}
+code{background:#0a1b28;padding:1px 6px;border-radius:5px;color:#ffd9a8}
+footer{color:#7d99a8;font-size:.83rem;line-height:1.75}
+h2{margin:2px 0 10px;font-size:1.12rem}h3{margin:12px 0 6px;font-size:1rem}
+p{line-height:1.75}
+</style></head><body>
+<header><h1>🌊 海洋環流與科氏力 Ocean Gyres</h1>
+<p class="sub">全球大洋表層環流的<b>示意模型</b>：粒子在解析速度場中平流——五大副熱帶環流（北／南太平洋、北／南大西洋、印度洋）、北半球副極地環流、南極繞極流（ACC）與赤道洋流疊加而成，西邊界流（黑潮、灣流等）以窄而快的噴流呈現。海岸線為<b>簡化</b>多邊形、流速為示意量級，<b>不是觀測或再分析資料</b>。點地圖任一處可探測該點流速與科氏參數。</p></header>
+<main>
+<section class="card">
+<div class="row">
+<button id="playBtn" aria-pressed="true">⏸ 暫停</button>
+<label>粒子數 <select id="countSel"><option>800</option><option selected>1600</option><option>3000</option><option>5000</option></select></label>
+<label>播放速度 <input id="speedRange" type="range" min="0.25" max="4" step="0.25" value="1" style="width:110px"> <output id="speedOut">1×</output></label>
+<button id="labelBtn" aria-pressed="true">洋流名稱：開</button>
+<button id="trailBtn" aria-pressed="true">粒子軌跡：開</button>
+<button id="reseedBtn">↻ 重新播撒粒子</button>
+</div>
+<div class="mapwrap" id="mapwrap" style="margin-top:12px">
+<canvas id="base"></canvas><canvas id="particles"></canvas>
+</div>
+<div class="legend" style="margin-top:10px"><span>示意流速</span><span>0</span><div class="bar"></div><span>0.25</span><span>0.5</span><span>1.0</span><span>≥1.5 m/s</span></div>
+<p class="sub" style="margin:8px 0 0">等經緯投影（equirectangular），高緯度面積被拉寬；海岸線簡化（示意）。暖流標籤為橘色、涼流為藍色。</p>
+<div class="stats" style="margin-top:12px">
+<div class="stat"><span>探測點</span><b id="probePos">—</b></div>
+<div class="stat"><span>流速（示意）</span><b id="probeSpeed">—</b></div>
+<div class="stat"><span>流向（去向）</span><b id="probeDir">—</b></div>
+<div class="stat"><span>科氏參數 f</span><b id="probeF">—</b></div>
+<div class="stat"><span>慣性週期 2π/|f|</span><b id="probeT">—</b></div>
+</div>
+<h3>跳到著名洋流</h3>
+<div class="curbtns" id="curBtns"></div>
+</section>
+
+<div class="grid2">
+<section class="card"><h2>🧭 科氏參數 f = 2Ω sinφ</h2>
+<p>地球自轉角速度 Ω = 7.2921×10<sup>−5</sup> rad/s。科氏參數 <code>f = 2Ω sinφ</code> 決定水平運動偏向的強弱與方向：北半球向右偏（環流順時針）、南半球向左偏（環流逆時針）、赤道 f = 0 不偏向。</p>
+<label>緯度 φ <input id="latRange" type="range" min="-90" max="90" step="0.5" value="23.5" style="width:180px"> <output id="latOut">23.5°N</output></label>
+<div class="stats" style="margin-top:12px">
+<div class="stat"><span>f（s<sup>−1</sup>）</span><b id="fOut">—</b></div>
+<div class="stat"><span>慣性週期</span><b id="tOut">—</b></div>
+<div class="stat"><span>偏向</span><b id="sideOut">—</b></div>
+</div>
+<table style="margin-top:12px"><thead><tr><th>緯度</th><th>f（×10<sup>−4</sup> s<sup>−1</sup>）</th><th>慣性週期</th></tr></thead><tbody id="fTable"></tbody></table>
+</section>
+
+<section class="card"><h2>💨 Ekman 輸送</h2>
+<p>風吹海面時，表層流向約偏離風向 45°，整層 Ekman 輸送（深度積分）則偏離風向 <b>90°</b>：北半球在風向右側、南半球在左側。副熱帶環流正是信風與西風的 Ekman 輸送向環流中心匯聚、堆高海面後，地轉流繞著高壓中心流動的結果。</p>
+<canvas id="ekmanCv" width="320" height="320"></canvas>
+<div class="row" style="margin-top:10px;justify-content:center">
+<button id="hemiN" aria-pressed="true">北半球</button>
+<button id="hemiS" aria-pressed="false">南半球</button>
+<label>風向（去向）<input id="windRange" type="range" min="0" max="360" step="5" value="45" style="width:120px"> <output id="windOut">45°</output></label>
+</div>
+<p id="ekmanOut" class="note" style="margin-top:10px"></p>
+</section>
+</div>
+
+<section class="card"><h2>🔁 環流怎麼形成？西邊為什麼比較快？</h2>
+<p><b>副熱帶環流</b>：低緯信風（東風）與中緯西風的風應力旋度（wind stress curl）在副熱帶為負（北半球），Ekman 輸送向內匯聚，海面堆高成「小丘」，地轉平衡下海流繞丘流動——北半球順時針、南半球逆時針。環流南緣是西向的赤道洋流，北緣是東向的西風漂流（如北太平洋流、北大西洋漂流），東緣是緩慢南下的涼流（加利福尼亞流、加那利流），西緣則是窄而快的暖流。</p>
+<p><b>西邊強化（western boundary intensification）</b>：科氏參數隨緯度變化（β 效應，β = df/dy &gt; 0）使環流的回流被擠壓到大洋西側，形成黑潮、灣流、東澳流、巴西流、阿古拉斯流這類寬僅約 100 km、流速可達 1–2 m/s 的西邊界流；東邊界流則寬而慢（約 0.1–0.3 m/s）。本模型以「寬廣橢圓環流 + 西側窄噴流」疊加呈現這個對比。</p>
+<p><b>副極地環流</b>（北太平洋、北大西洋）風應力旋度反號，環流逆時針（北半球），西側是南下的涼流——親潮與拉布拉多流。<b>南極繞極流</b>在南緯約 45–60° 沒有大陸阻擋，是全球唯一繞行地球一圈的洋流，輸送量約 130–170 Sv，是全球最大的洋流系統。赤道附近信風推動西向的北／南赤道洋流，兩者之間有一道東向的赤道逆流。</p>
+<div class="note"><b>模型說明（示意模型）</b>：速度場由解析函數疊加——每個環流是一個橢圓高斯流函數 ψ，流速 u = −∂ψ/∂y、v = ∂ψ/∂x；西邊界流與親潮等為沿折線的高斯噴流；ACC 與赤道逆流為緯向高斯帶；陸地上的流速壓至近零。粒子以 RK2 中點法平流（1 單位流速 = 1 m/s 示意量級），進入陸地或壽命到期即重新播撒。它重現的是環流的<b>方向、相對快慢與幾何</b>，不是任何日期的真實海況；真實洋流有渦旋、季節變化與年際變異。</div>
+</section>
+
+<section class="card"><h2>📋 主要洋流一覽（示意流速）</h2>
+<table><thead><tr><th>洋流</th><th>類型</th><th>所在環流／位置</th><th>示意流速</th></tr></thead><tbody id="curTable"></tbody></table>
+</section>
+</main>
+<footer>免責聲明：本頁為教育／非營利用途的示意模型，海岸線經簡化、流速與路徑皆為示意，不得作為航海、漁業、救難或科學研究的依據。真實海況請參考中央氣象署、NOAA、Copernicus Marine 等官方資料。所有計算皆在本機瀏覽器完成，不蒐集任何資料。</footer>
+<script>
+(function(){
+'use strict';
+var OMEGA=7.2921e-5; // rad/s
+function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
+function wrapLon(lon){lon=((lon+180)%360+360)%360-180;return lon===-180?180:lon;}
+function coriolisF(latDeg){return 2*OMEGA*Math.sin(clamp(latDeg,-90,90)*Math.PI/180);}
+function inertialPeriodHours(latDeg){var f=Math.abs(coriolisF(latDeg));return f<1e-12?Infinity:(2*Math.PI/f)/3600;}
+function ekman(windDirDeg,latDeg){
+  var side=latDeg>0?1:(latDeg<0?-1:0);
+  return {side:side,
+    surfaceDir:((windDirDeg+45*side)%360+360)%360,
+    transportDir:((windDirDeg+90*side)%360+360)%360};
+}
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+/* ---------- simplified coastline polygons [lon,lat] ---------- */
+var LAND=[
+[[-168,66],[-161,70],[-156,71],[-145,70],[-140,70],[-133,69],[-125,70],[-117,69],[-110,68],[-102,69],[-95,69],[-90,69],[-85,69],[-92,63],[-94,58],[-92,57],[-86,55],[-82,55],[-79,51],[-72,58],[-65,60],[-60,55],[-64,50],[-66,45],[-70,42],[-72,41],[-74,39],[-76,35],[-79,33],[-81,31],[-81,26],[-82,28],[-84,30],[-87,30],[-90,29],[-94,29],[-97,26],[-97,22],[-95,19],[-91,19],[-90,21],[-87,21],[-88,17],[-86,13],[-83,9],[-79,9],[-83,9],[-85,11],[-88,13],[-92,14],[-95,16],[-97,16],[-102,18],[-105,20],[-108,23],[-110,24],[-112,29],[-114,31],[-117,33],[-120,35],[-122,37],[-124,41],[-124,46],[-127,50],[-131,55],[-136,58],[-145,60],[-152,59],[-158,56],[-162,58],[-166,60],[-168,65]],
+[[-44,60],[-42,64],[-50,66],[-53,70],[-56,72],[-58,76],[-64,78],[-62,81],[-50,82],[-35,83],[-22,82],[-19,78],[-24,74],[-28,70],[-32,68],[-38,64],[-42,61]],
+[[-85,23],[-80,23],[-75,20],[-77,21],[-83,22]],
+[[-79,9],[-76,10],[-72,12],[-66,11],[-61,9],[-55,6],[-51,4],[-50,0],[-44,-3],[-38,-5],[-35,-8],[-37,-12],[-39,-15],[-40,-21],[-45,-24],[-49,-28],[-52,-33],[-57,-38],[-62,-39],[-63,-42],[-65,-45],[-67,-49],[-68,-52],[-68,-55],[-71,-54],[-74,-51],[-74,-46],[-73,-40],[-72,-33],[-70,-27],[-70,-20],[-72,-18],[-76,-14],[-79,-8],[-81,-5],[-80,-1],[-78,3],[-77,6]],
+[[-6,35],[-2,35],[3,37],[10,37],[11,34],[15,32],[21,31],[27,31],[32,31],[34,28],[36,24],[38,21],[40,16],[43,12],[48,11],[51,12],[51,9],[48,4],[44,-1],[41,-6],[40,-12],[39,-17],[36,-20],[34,-25],[31,-29],[27,-33],[20,-35],[18,-33],[16,-28],[14,-22],[12,-17],[13,-12],[12,-7],[9,-2],[9,3],[5,5],[0,5],[-4,5],[-8,5],[-12,8],[-16,12],[-17,16],[-17,21],[-16,26],[-13,28],[-10,31],[-8,33]],
+[[44,-16],[47,-14],[50,-16],[49,-20],[47,-24],[45,-25],[44,-21],[43,-18]],
+[[-9,37],[-9,43],[-2,44],[-1,46],[-5,48],[-1,50],[2,51],[5,53],[8,55],[8,57],[11,59],[5,59],[5,61],[10,64],[14,67],[18,69],[25,71],[32,70],[40,68],[48,68],[55,69],[65,69],[72,72],[80,73],[90,75],[100,77],[110,74],[120,73],[130,72],[140,72],[150,70],[160,70],[170,67],[178,66],[178,64],[170,62],[162,60],[158,53],[155,50],[150,48],[142,50],[141,45],[138,44],[132,43],[130,42],[128,40],[126,38],[129,35],[127,34],[122,37],[120,34],[122,31],[120,28],[118,25],[114,22],[110,20],[108,17],[109,13],[107,9],[104,8],[103,6],[100,6],[99,8],[98,10],[97,14],[94,17],[92,20],[89,22],[86,20],[80,15],[77,8],[72,19],[68,23],[66,25],[61,25],[57,27],[52,26],[50,29],[48,30],[50,26],[55,24],[59,22],[55,17],[48,14],[44,12],[43,12],[40,15],[38,21],[35,28],[34,31],[36,36],[30,36],[27,37],[23,36],[19,40],[15,40],[18,40],[12,42],[8,44],[3,43],[0,39],[-2,37],[-6,36]],
+[[-5,50],[-2,51],[-1,53],[-3,55],[-5,58],[-8,55],[-6,53],[-5,51]],
+[[-22,64],[-15,64],[-14,66],[-20,66],[-23,65]],
+[[120,22],[121,23],[122,25],[121,25.5],[120,24]],
+[[130,31],[132,33],[135,34],[138,35],[140,36],[141,39],[141,42],[143,43],[145,44],[142,45],[140,42],[139,38],[136,35],[133,34],[131,33],[130,32]],
+[[120,18],[122,16],[122,12],[121,10],[120,13],[119,16]],
+[[95,5],[99,2],[103,-2],[106,-6],[103,-4],[99,0],[96,3]],
+[[106,-6],[110,-7],[114,-8],[114,-9],[108,-8]],
+[[109,1],[113,4],[118,2],[119,-2],[114,-3],[110,-2]],
+[[131,-1],[136,-2],[141,-3],[146,-6],[150,-9],[147,-9],[142,-8],[137,-7],[132,-4]],
+[[113,-22],[114,-28],[115,-34],[118,-35],[124,-33],[130,-32],[134,-33],[136,-35],[138,-36],[140,-38],[145,-38],[150,-37],[153,-32],[153,-27],[151,-24],[149,-20],[146,-19],[143,-15],[142,-11],[142,-14],[141,-17],[140,-18],[136,-15],[135,-12],[132,-11],[130,-12],[126,-14],[122,-17],[118,-20],[114,-21]],
+[[167,-46],[170,-44],[173,-42],[174,-41],[176,-38],[178,-37],[176,-40],[174,-41],[172,-43],[169,-46]],
+[[-180,-72],[-120,-74],[-80,-73],[-65,-67],[-60,-64],[-55,-66],[-45,-71],[-20,-72],[20,-71],[60,-69],[100,-68],[140,-68],[180,-71],[180,-85],[-180,-85]]
+];
+function pointInPoly(lon,lat,poly){
+  var inside=false;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
+    if(((yi>lat)!==(yj>lat))&&(lon<(xj-xi)*(lat-yi)/(yj-yi)+xi))inside=!inside;
+  }
+  return inside;
+}
+var LAND_BBOX=LAND.map(function(poly){
+  var b=[Infinity,Infinity,-Infinity,-Infinity];
+  poly.forEach(function(p){b[0]=Math.min(b[0],p[0]);b[1]=Math.min(b[1],p[1]);b[2]=Math.max(b[2],p[0]);b[3]=Math.max(b[3],p[1]);});
+  return b;
+});
+function isLand(lon,lat){
+  lon=wrapLon(lon);
+  for(var i=0;i<LAND.length;i++){
+    var b=LAND_BBOX[i];
+    if(lon<b[0]||lon>b[2]||lat<b[1]||lat>b[3])continue;
+    if(pointInPoly(lon,lat,LAND[i]))return true;
+  }
+  return false;
+}
+
+/* ---------- analytic velocity field (schematic, m/s) ---------- */
+/* A>0: clockwise on map (NH subtropical); A<0: counterclockwise */
+var GYRES=[
+ {name:'北太平洋副熱帶環流',lon:-168,lat:27,rxW:52,rxE:62,ry:17,A:6},
+ {name:'南太平洋副熱帶環流',lon:-128,lat:-27,rxW:68,rxE:42,ry:16,A:-5.5},
+ {name:'北大西洋副熱帶環流',lon:-42,lat:27,rxW:30,rxE:34,ry:15,A:5},
+ {name:'南大西洋副熱帶環流',lon:-14,lat:-25,rxW:26,rxE:30,ry:14,A:-4.5},
+ {name:'印度洋副熱帶環流',lon:86,lat:-27,rxW:34,rxE:40,ry:15,A:-5},
+ {name:'北太平洋副極地環流',lon:170,lat:52,rxW:32,rxE:48,ry:10,A:-3},
+ {name:'北大西洋副極地環流',lon:-32,lat:56,rxW:24,rxE:28,ry:9,A:-2.6}
+];
+/* western-boundary / coastal jets along polylines */
+var JETS=[
+ {name:'黑潮',pts:[[121,23.5],[124,26],[128,29],[131,31.5],[135,33.5],[139,34.8],[142,35.5]],speed:1.3,width:2.2},
+ {name:'黑潮延伸流',pts:[[142,35.5],[150,36.5],[160,37]],speed:0.7,width:3},
+ {name:'灣流',pts:[[-81,25],[-79.5,28],[-76,32],[-72,36],[-66,39],[-58,41]],speed:1.5,width:2.4},
+ {name:'北大西洋漂流',pts:[[-58,41],[-45,45],[-30,50],[-18,55]],speed:0.35,width:4},
+ {name:'親潮',pts:[[158,53],[150,48],[144,43],[141,39]],speed:0.5,width:3},
+ {name:'巴西流',pts:[[-43,-22],[-46,-27],[-49,-32],[-52,-37],[-55,-40]],speed:0.8,width:2.5},
+ {name:'東澳流',pts:[[154,-25],[153.5,-30],[151,-35],[149,-38]],speed:0.9,width:2.2},
+ {name:'阿古拉斯流',pts:[[35,-25],[33,-30],[30,-35],[26,-39],[20,-41]],speed:1.2,width:2.2},
+ {name:'索馬利流（夏季）',pts:[[51,-2],[52,4],[55,9]],speed:0.6,width:2.5},
+ {name:'拉布拉多流',pts:[[-58,56],[-53,50],[-50,45]],speed:0.4,width:3},
+ {name:'秘魯流（洪堡）',pts:[[-76,-42],[-74,-32],[-73,-22],[-77,-14],[-80,-7],[-82,-3]],speed:0.35,width:3},
+ {name:'本格拉流',pts:[[14,-34],[12,-26],[11,-18]],speed:0.3,width:3},
+ {name:'加利福尼亞流',pts:[[-128,42],[-124,35],[-120,28]],speed:0.25,width:3},
+ {name:'加那利流',pts:[[-12,36],[-16,28],[-20,20]],speed:0.25,width:3},
+ {name:'西澳流',pts:[[113,-34],[112,-26]],speed:0.2,width:3}
+];
+function smoothWindow(lon,lo,hi,edge){
+  // window over wrapped longitude interval [lo,hi] going east, soft edges
+  var x=((lon-lo)%360+360)%360, w=((hi-lo)%360+360)%360;
+  if(x>w)return 0;
+  return clamp(Math.min(x,w-x)/edge,0,1);
+}
+JETS.forEach(function(jet){
+  var lons=jet.pts.map(function(p){return p[0];}),lats=jet.pts.map(function(p){return p[1];});
+  jet.cLon=(Math.min.apply(null,lons)+Math.max.apply(null,lons))/2;
+  jet.halfLon=(Math.max.apply(null,lons)-Math.min.apply(null,lons))/2+jet.width*3+2;
+  jet.minLat=Math.min.apply(null,lats)-jet.width*3-2;
+  jet.maxLat=Math.max.apply(null,lats)+jet.width*3+2;
+});
+function jetVelocity(jet,lon,lat,out){
+  if(lat<jet.minLat||lat>jet.maxLat||Math.abs(wrapLon(lon-jet.cLon))>jet.halfLon)return;
+  var cosL=Math.max(0.2,Math.cos(lat*Math.PI/180));
+  var bestD=Infinity,bestTe=0,bestTn=0;
+  for(var i=0;i<jet.pts.length-1;i++){
+    var ax=jet.pts[i][0],ay=jet.pts[i][1],bx=jet.pts[i+1][0],by=jet.pts[i+1][1];
+    var ex=wrapLon(bx-ax)*cosL,ey=by-ay;
+    var fx=wrapLon(lon-ax)*cosL,fy=lat-ay;
+    var L2=ex*ex+ey*ey; if(L2<1e-9)continue;
+    var t=clamp((fx*ex+fy*ey)/L2,0,1);
+    var ddx=fx-ex*t,ddy=fy-ey*t;
+    var d=Math.sqrt(ddx*ddx+ddy*ddy);
+    if(d<bestD){bestD=d;var L=Math.sqrt(L2);bestTe=ex/L;bestTn=ey/L;}
+  }
+  if(bestD<jet.width*3){
+    var r=bestD/jet.width;
+    var sp=jet.speed*Math.exp(-r*r);
+    out.u+=sp*bestTe; out.v+=sp*bestTn;
+  }
+}
+var _vel={u:0,v:0,speed:0};
+function velocityAt(lon,lat,out){
+  lon=wrapLon(lon); lat=clamp(lat,-85,85);
+  var u=0,v=0,i,g,dx,dy,rx,q,e;
+  for(i=0;i<GYRES.length;i++){g=GYRES[i];
+    dx=wrapLon(lon-g.lon); dy=lat-g.lat;
+    rx=dx<0?g.rxW:g.rxE;
+    var sx=dx/rx,sy=dy/g.ry;
+    q=sx*sx+sy*sy;
+    if(q>9)continue;
+    e=Math.exp(-q);
+    u+=g.A*(2*dy/(g.ry*g.ry))*e;
+    v+=-g.A*(2*dx/(rx*rx))*e;
+  }
+  out=out||{u:0,v:0,speed:0};
+  out.u=u; out.v=v;
+  for(i=0;i<JETS.length;i++)jetVelocity(JETS[i],lon,lat,out);
+  u=out.u; v=out.v;
+  // Antarctic Circumpolar Current: eastward jet ~52S, boosted at Drake Passage
+  var dd=wrapLon(lon+65)/18, da=(lat+52)/8;
+  u+=0.55*(1+0.6*Math.exp(-dd*dd))*Math.exp(-da*da);
+  // Antarctic coastal current (East Wind Drift): westward
+  var ew=(lat+66.5)/3;
+  u-=0.2*Math.exp(-ew*ew);
+  // Equatorial countercurrents (eastward)
+  var c1=(lat-7)/3,c2=(lat-6)/3;
+  if(Math.abs(lat-7)<12)u+=0.45*Math.exp(-c1*c1)*smoothWindow(lon,150,-85,18);
+  if(Math.abs(lat-6)<12)u+=0.35*Math.exp(-c2*c2)*smoothWindow(lon,-45,-10,10);
+  if(isLand(lon,lat)){u*=0.02;v*=0.02;}
+  out.u=u; out.v=v; out.speed=Math.sqrt(u*u+v*v);
+  return out;
+}
+
+
+/* Precomputed 1-degree grid sampled from velocityAt, bilinearly interpolated
+   for particle advection (probe/readouts use the exact analytic field). */
+var GRID=null;
+function buildGrid(){
+  var nx=361,ny=171,u=new Float32Array(nx*ny),v=new Float32Array(nx*ny),tmp={u:0,v:0,speed:0};
+  for(var j=0;j<ny;j++)for(var i=0;i<nx;i++){
+    velocityAt(-180+i,-85+j,tmp);
+    u[j*nx+i]=tmp.u; v[j*nx+i]=tmp.v;
+  }
+  GRID={nx:nx,ny:ny,u:u,v:v};
+  return GRID;
+}
+function gridVelocity(lon,lat,out){
+  if(!GRID)buildGrid();
+  out=out||{u:0,v:0,speed:0};
+  var x=wrapLon(lon)+180; if(x>=360)x-=360;
+  var y=clamp(lat,-85,85)+85;
+  var i=Math.floor(x),j=Math.min(169,Math.floor(y));
+  var fx=x-i,fy=y-j,i2=(i+1)%360;
+  var nx=GRID.nx;
+  var a=j*nx+i,b=j*nx+i2,c=(j+1)*nx+i,d=(j+1)*nx+i2;
+  out.u=(GRID.u[a]*(1-fx)+GRID.u[b]*fx)*(1-fy)+(GRID.u[c]*(1-fx)+GRID.u[d]*fx)*fy;
+  out.v=(GRID.v[a]*(1-fx)+GRID.v[b]*fx)*(1-fy)+(GRID.v[c]*(1-fx)+GRID.v[d]*fx)*fy;
+  out.speed=Math.sqrt(out.u*out.u+out.v*out.v);
+  return out;
+}
+
+/* ---------- particles ---------- */
+function spawnParticle(rng){
+  rng=rng||Math.random;
+  for(var tries=0;tries<200;tries++){
+    var lon=rng()*360-180;
+    var lat=Math.asin(rng()*2-1)*180/Math.PI; // area-uniform
+    if(lat>78||lat<-72)continue;
+    if(isLand(lon,lat))continue;
+    return {lon:lon,lat:lat,plon:lon,plat:lat,age:0,life:300+rng()*900,speed:0};
+  }
+  return {lon:-160,lat:0,plon:-160,plat:0,age:0,life:600,speed:0};
+}
+function makeParticles(n,seed){
+  var rng=seed==null?Math.random:mulberry32(seed);
+  var ps=[];for(var i=0;i<n;i++)ps.push(spawnParticle(rng));
+  return ps;
+}
+function advect(p,dtDays){
+  // RK2 midpoint; velocity m/s -> deg/day
+  var k=86400/111320;
+  gridVelocity(p.lon,p.lat,_vel);
+  var cos1=Math.max(0.15,Math.cos(p.lat*Math.PI/180));
+  var mlon=wrapLon(p.lon+_vel.u*k/cos1*dtDays/2);
+  var mlat=clamp(p.lat+_vel.v*k*dtDays/2,-82,82);
+  gridVelocity(mlon,mlat,_vel);
+  var cos2=Math.max(0.15,Math.cos(mlat*Math.PI/180));
+  p.plon=p.lon; p.plat=p.lat;
+  p.lon=wrapLon(p.lon+_vel.u*k/cos2*dtDays);
+  p.lat=clamp(p.lat+_vel.v*k*dtDays,-82,82);
+  p.speed=_vel.speed;
+}
+function stepParticles(ps,dtDays,rng){
+  rng=rng||Math.random;
+  var sub=Math.max(1,Math.ceil(dtDays/0.5)), h=dtDays/sub;
+  for(var i=0;i<ps.length;i++){
+    var p=ps[i];
+    for(var s=0;s<sub;s++)advect(p,h);
+    p.age+=dtDays;
+    if(p.age>p.life||Math.abs(p.lat)>80||isLand(p.lon,p.lat)){
+      var np=spawnParticle(rng);
+      p.lon=np.lon;p.lat=np.lat;p.plon=np.lon;p.plat=np.lat;p.age=0;p.life=np.life;p.speed=0;
+    }
+  }
+  return ps;
+}
+function speedColor(s){
+  var stops=[[0,[43,108,176]],[0.25,[47,179,201]],[0.5,[126,217,87]],[1,[255,210,63]],[1.5,[255,122,60]],[2,[232,58,48]]];
+  s=clamp(s,0,2);
+  for(var i=1;i<stops.length;i++){
+    if(s<=stops[i][0]){
+      var a=stops[i-1],b=stops[i],t=(s-a[0])/(b[0]-a[0]);
+      var c=a[1].map(function(v,j){return Math.round(v+(b[1][j]-v)*t);});
+      return 'rgb('+c.join(',')+')';
+    }
+  }
+  return 'rgb(232,58,48)';
+}
+
+/* ---------- current labels / table ---------- */
+var CURRENTS=[
+ {name:'黑潮',en:'Kuroshio',lon:128,lat:29,type:'warm',gyre:'北太平洋副熱帶環流・西邊界',speed:'~1.3'},
+ {name:'親潮',en:'Oyashio',lon:146,lat:45,type:'cold',gyre:'北太平洋副極地環流・西邊界',speed:'~0.5'},
+ {name:'北太平洋流',en:'North Pacific Current',lon:-165,lat:40,type:'warm',gyre:'北太平洋副熱帶環流・北緣',speed:'~0.3'},
+ {name:'加利福尼亞流',en:'California Current',lon:-126,lat:33,type:'cold',gyre:'北太平洋副熱帶環流・東邊界',speed:'~0.25'},
+ {name:'北赤道洋流',en:'North Equatorial Current',lon:-170,lat:15,type:'warm',gyre:'太平洋低緯西向流',speed:'~0.3'},
+ {name:'赤道逆流',en:'Equatorial Countercurrent',lon:-150,lat:7,type:'warm',gyre:'太平洋赤道東向流',speed:'~0.3'},
+ {name:'南赤道洋流',en:'South Equatorial Current',lon:-140,lat:-10,type:'warm',gyre:'太平洋低緯西向流',speed:'~0.3'},
+ {name:'東澳流',en:'East Australian Current',lon:154,lat:-30,type:'warm',gyre:'南太平洋副熱帶環流・西邊界',speed:'~0.9'},
+ {name:'秘魯流（洪堡）',en:'Peru / Humboldt Current',lon:-76,lat:-22,type:'cold',gyre:'南太平洋副熱帶環流・東邊界',speed:'~0.35'},
+ {name:'灣流',en:'Gulf Stream',lon:-73,lat:36,type:'warm',gyre:'北大西洋副熱帶環流・西邊界',speed:'~1.5'},
+ {name:'北大西洋漂流',en:'North Atlantic Drift',lon:-32,lat:50,type:'warm',gyre:'北大西洋副熱帶環流・北緣',speed:'~0.45'},
+ {name:'加那利流',en:'Canary Current',lon:-18,lat:27,type:'cold',gyre:'北大西洋副熱帶環流・東邊界',speed:'~0.25'},
+ {name:'拉布拉多流',en:'Labrador Current',lon:-52,lat:50,type:'cold',gyre:'北大西洋副極地環流・西邊界',speed:'~0.4'},
+ {name:'巴西流',en:'Brazil Current',lon:-47,lat:-30,type:'warm',gyre:'南大西洋副熱帶環流・西邊界',speed:'~0.8'},
+ {name:'本格拉流',en:'Benguela Current',lon:9,lat:-25,type:'cold',gyre:'南大西洋副熱帶環流・東邊界',speed:'~0.3'},
+ {name:'阿古拉斯流',en:'Agulhas Current',lon:31,lat:-33,type:'warm',gyre:'印度洋副熱帶環流・西邊界',speed:'~1.2'},
+ {name:'西澳流',en:'West Australian Current',lon:110,lat:-29,type:'cold',gyre:'印度洋副熱帶環流・東邊界',speed:'~0.2'},
+ {name:'索馬利流（夏季）',en:'Somali Current',lon:54,lat:5,type:'cold',gyre:'印度洋季風洋流（夏季北流）',speed:'~0.6'},
+ {name:'南極繞極流',en:'Antarctic Circumpolar Current',lon:60,lat:-52,type:'cold',gyre:'南大洋西風漂流',speed:'~0.55'}
+];
+
+/* ---------- UI ---------- */
+var LAT_TOP=84,LAT_BOT=-80;
+var state={playing:true,labels:true,trails:true,speedMul:1,probe:{lon:128,lat:29},hemi:1,windDir:45,particles:[]};
+function $(id){return document.getElementById(id);}
+var baseCv=$('base'),partCv=$('particles'),wrap=$('mapwrap');
+function ctxOf(cv){try{return cv&&cv.getContext?cv.getContext('2d'):null;}catch(e){return null;}}
+var bctx=ctxOf(baseCv),pctx=ctxOf(partCv);
+function proj(lon,lat,w,h){return [(lon+180)/360*w,(LAT_TOP-lat)/(LAT_TOP-LAT_BOT)*h];}
+function sizeCanvases(){
+  if(!wrap)return;
+  var r=wrap.getBoundingClientRect?wrap.getBoundingClientRect():{width:0,height:0};
+  var dpr=(typeof window!=='undefined'&&window.devicePixelRatio)||1;
+  [baseCv,partCv].forEach(function(cv){
+    if(!cv)return;
+    cv.width=Math.max(300,Math.round((r.width||900)*dpr));
+    cv.height=Math.max(140,Math.round((r.height||410)*dpr));
+  });
+}
+function drawBase(){
+  if(!bctx)return;
+  var w=baseCv.width,h=baseCv.height,i,lon,lat,p;
+  var grad=bctx.createLinearGradient(0,0,0,h);
+  grad.addColorStop(0,'#0d3a5c');grad.addColorStop(0.5,'#0a2e47');grad.addColorStop(1,'#082638');
+  bctx.fillStyle=grad;bctx.fillRect(0,0,w,h);
+  // graticule
+  bctx.strokeStyle='rgba(160,200,225,0.16)';bctx.lineWidth=1;
+  bctx.fillStyle='rgba(190,220,240,0.55)';
+  bctx.font=Math.max(10,w*0.011)+'px system-ui,sans-serif';
+  for(lon=-180;lon<=180;lon+=30){p=proj(lon,0,w,h);bctx.beginPath();bctx.moveTo(p[0],0);bctx.lineTo(p[0],h);bctx.stroke();
+    bctx.fillText(lon===0?'0°':Math.abs(lon)+'°'+(lon>0?'E':'W'),p[0]+3,h-5);}
+  for(lat=-60;lat<=60;lat+=30){p=proj(0,lat,w,h);bctx.beginPath();bctx.moveTo(0,p[1]);bctx.lineTo(w,p[1]);bctx.stroke();
+    bctx.fillText(lat===0?'赤道':Math.abs(lat)+'°'+(lat>0?'N':'S'),4,p[1]-4);}
+  // tropics
+  bctx.strokeStyle='rgba(255,210,120,0.35)';bctx.setLineDash([5,5]);
+  [23.5,-23.5].forEach(function(t){p=proj(0,t,w,h);bctx.beginPath();bctx.moveTo(0,p[1]);bctx.lineTo(w,p[1]);bctx.stroke();});
+  bctx.setLineDash([]);
+  // land
+  LAND.forEach(function(poly){
+    bctx.beginPath();
+    poly.forEach(function(pt,j){var q=proj(pt[0],pt[1],w,h);if(j===0)bctx.moveTo(q[0],q[1]);else bctx.lineTo(q[0],q[1]);});
+    bctx.closePath();
+    bctx.fillStyle='#2c4a3a';bctx.fill();
+    bctx.strokeStyle='rgba(190,230,200,0.5)';bctx.stroke();
+  });
+  // gyre rotation arrows (schematic centres)
+  bctx.fillStyle='rgba(220,240,255,0.75)';
+  bctx.font='bold '+Math.max(11,w*0.013)+'px system-ui,sans-serif';
+  bctx.textAlign='center';
+  GYRES.forEach(function(g){
+    var q=proj(g.lon,g.lat,w,h);
+    bctx.fillText(g.A>0?'↻':'↺',q[0],q[1]);
+  });
+  bctx.textAlign='left';
+  if(state.labels){
+    bctx.font=Math.max(10,w*0.0115)+'px "Noto Sans TC",system-ui,sans-serif';
+    CURRENTS.forEach(function(c){
+      var q=proj(c.lon,c.lat,w,h);
+      bctx.fillStyle='rgba(4,20,30,0.65)';
+      var tw=bctx.measureText(c.name).width;
+      bctx.fillRect(q[0]-3,q[1]-Math.max(10,w*0.0115),tw+6,Math.max(13,w*0.015));
+      bctx.fillStyle=c.type==='warm'?'#ffb27a':'#9fd4ff';
+      bctx.fillText(c.name,q[0],q[1]);
+    });
+  }
+  // probe marker
+  var pp=proj(state.probe.lon,state.probe.lat,w,h);
+  bctx.strokeStyle='#ffd23f';bctx.lineWidth=2;
+  bctx.beginPath();bctx.arc(pp[0],pp[1],Math.max(6,w*0.008),0,Math.PI*2);bctx.stroke();
+  bctx.beginPath();bctx.moveTo(pp[0]-10,pp[1]);bctx.lineTo(pp[0]+10,pp[1]);
+  bctx.moveTo(pp[0],pp[1]-10);bctx.lineTo(pp[0],pp[1]+10);bctx.stroke();
+}
+function drawParticles(){
+  if(!pctx)return;
+  var w=partCv.width,h=partCv.height;
+  if(state.trails){
+    pctx.globalCompositeOperation='destination-out';
+    pctx.fillStyle='rgba(0,0,0,0.10)';
+    pctx.fillRect(0,0,w,h);
+    pctx.globalCompositeOperation='source-over';
+  }else pctx.clearRect(0,0,w,h);
+  pctx.lineWidth=Math.max(1,w*0.0016);pctx.lineCap='round';
+  state.particles.forEach(function(p){
+    if(Math.abs(p.lon-p.plon)>180)return;
+    var a=proj(p.plon,p.plat,w,h),b=proj(p.lon,p.lat,w,h);
+    pctx.strokeStyle=speedColor(p.speed);
+    pctx.beginPath();pctx.moveTo(a[0],a[1]);pctx.lineTo(b[0],b[1]);pctx.stroke();
+  });
+}
+var rafId=null;
+function frame(){
+  if(state.playing){
+    stepParticles(state.particles,0.35*state.speedMul);
+    drawParticles();
+  }
+  rafId=(typeof requestAnimationFrame!=='undefined')?requestAnimationFrame(frame):null;
+}
+function fmtLat(lat){return Math.abs(lat).toFixed(1)+'°'+(lat>=0?'N':'S');}
+function fmtLon(lon){return Math.abs(lon).toFixed(1)+'°'+(lon>=0?'E':'W');}
+function dirName(u,v){
+  var deg=((Math.atan2(u,v)*180/Math.PI)%360+360)%360;
+  var names=['北','北北東','東北','東北東','東','東南東','東南','南南東','南','南南西','西南','西南西','西','西北西','西北','北北西'];
+  return names[Math.round(deg/22.5)%16]+'（'+deg.toFixed(0)+'°）';
+}
+function setProbe(lon,lat){
+  state.probe={lon:wrapLon(lon),lat:clamp(lat,-85,85)};
+  var vel=velocityAt(state.probe.lon,state.probe.lat);
+  var f=coriolisF(state.probe.lat),T=inertialPeriodHours(state.probe.lat);
+  $('probePos').textContent=fmtLat(state.probe.lat)+', '+fmtLon(state.probe.lon)+(isLand(state.probe.lon,state.probe.lat)?'（陸地）':'');
+  $('probeSpeed').textContent=vel.speed.toFixed(2)+' m/s';
+  $('probeDir').textContent=vel.speed<0.01?'近乎靜止':dirName(vel.u,vel.v);
+  $('probeF').textContent=(f*1e4).toFixed(3)+'×10⁻⁴ s⁻¹';
+  $('probeT').textContent=isFinite(T)?T.toFixed(1)+' 小時':'∞（赤道）';
+  var lr=$('latRange'); if(lr){lr.value=state.probe.lat; updateCoriolis();}
+  drawBase();
+}
+function updateCoriolis(){
+  var lat=parseFloat($('latRange').value);
+  var f=coriolisF(lat),T=inertialPeriodHours(lat);
+  $('latOut').textContent=fmtLat(lat);
+  $('fOut').textContent=(f*1e4).toFixed(3)+'×10⁻⁴';
+  $('tOut').textContent=isFinite(T)?T.toFixed(1)+' 小時':'∞';
+  $('sideOut').textContent=lat>0.5?'向右偏（順時針）':(lat<-0.5?'向左偏（逆時針）':'赤道：不偏向');
+}
+function drawEkman(){
+  var cv=$('ekmanCv'),ctx=ctxOf(cv);
+  var ek=ekman(state.windDir,state.hemi*30);
+  $('windOut').textContent=state.windDir+'°';
+  $('ekmanOut').innerHTML=(state.hemi>0?'北半球':'南半球')+'：風向去向 '+state.windDir+'° → 表層流約 '+ek.surfaceDir.toFixed(0)+'°（偏 '+(state.hemi>0?'右':'左')+' 45°），Ekman 輸送 '+ek.transportDir.toFixed(0)+'°（偏 '+(state.hemi>0?'右':'左')+' 90°）。';
+  if(!ctx)return;
+  var w=cv.width,h=cv.height,cx=w/2,cy=h/2;
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle='rgba(160,200,225,0.25)';
+  ctx.beginPath();ctx.arc(cx,cy,w*0.42,0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle='#9db8c6';ctx.font='14px system-ui';ctx.textAlign='center';
+  ctx.fillText('N 北',cx,18);ctx.fillText('S 南',cx,h-8);
+  ctx.fillText('E',w-14,cy);ctx.fillText('W',14,cy);
+  function arrow(deg,len,color,label){
+    var a=(deg-90)*Math.PI/180;
+    var x=cx+Math.cos(a)*len,y=cy+Math.sin(a)*len;
+    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=3;
+    ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();
+    var ha=0.42;
+    ctx.beginPath();ctx.moveTo(x,y);
+    ctx.lineTo(x-Math.cos(a-ha)*14,y-Math.sin(a-ha)*14);
+    ctx.lineTo(x-Math.cos(a+ha)*14,y-Math.sin(a+ha)*14);
+    ctx.closePath();ctx.fill();
+    ctx.font='bold 13px "Noto Sans TC",system-ui';
+    ctx.fillText(label,cx+Math.cos(a)*(len+16),cy+Math.sin(a)*(len+16)+4);
+  }
+  arrow(state.windDir,w*0.36,'#ffd23f','風');
+  arrow(ek.surfaceDir,w*0.30,'#7ed957','表層流 45°');
+  arrow(ek.transportDir,w*0.36,'#4fc3f7','Ekman 輸送 90°');
+  ctx.textAlign='left';
+}
+function buildTables(){
+  $('fTable').innerHTML=[0,15,30,45,60,90].map(function(lat){
+    var T=inertialPeriodHours(lat);
+    return '<tr><td>'+lat+'°N</td><td>'+(coriolisF(lat)*1e4).toFixed(3)+'</td><td>'+(isFinite(T)?T.toFixed(1)+' 小時':'∞')+'</td></tr>';
+  }).join('');
+  $('curTable').innerHTML=CURRENTS.map(function(c){
+    return '<tr><td class="'+c.type+'"><b>'+c.name+'</b> '+c.en+'</td><td>'+(c.type==='warm'?'暖流':'涼流')+'</td><td>'+c.gyre+'</td><td>'+c.speed+' m/s</td></tr>';
+  }).join('');
+  $('curBtns').innerHTML=CURRENTS.map(function(c,i){
+    return '<button data-i="'+i+'">'+c.name+'</button>';
+  }).join('');
+  Array.prototype.forEach.call($('curBtns').querySelectorAll('button'),function(btn){
+    btn.addEventListener('click',function(){
+      var c=CURRENTS[+btn.getAttribute('data-i')];
+      setProbe(c.lon,c.lat);
+    });
+  });
+}
+function bind(){
+  $('playBtn').addEventListener('click',function(){
+    state.playing=!state.playing;
+    this.textContent=state.playing?'⏸ 暫停':'▶ 播放';
+    this.setAttribute('aria-pressed',state.playing);
+  });
+  $('countSel').addEventListener('change',function(){
+    state.particles=makeParticles(+this.value);
+    if(pctx)pctx.clearRect(0,0,partCv.width,partCv.height);
+  });
+  $('speedRange').addEventListener('input',function(){
+    state.speedMul=parseFloat(this.value);
+    $('speedOut').textContent=state.speedMul+'×';
+  });
+  $('labelBtn').addEventListener('click',function(){
+    state.labels=!state.labels;
+    this.textContent='洋流名稱：'+(state.labels?'開':'關');
+    this.setAttribute('aria-pressed',state.labels);
+    drawBase();
+  });
+  $('trailBtn').addEventListener('click',function(){
+    state.trails=!state.trails;
+    this.textContent='粒子軌跡：'+(state.trails?'開':'關');
+    this.setAttribute('aria-pressed',state.trails);
+    if(pctx)pctx.clearRect(0,0,partCv.width,partCv.height);
+  });
+  $('reseedBtn').addEventListener('click',function(){
+    state.particles=makeParticles(state.particles.length||1600);
+    if(pctx)pctx.clearRect(0,0,partCv.width,partCv.height);
+  });
+  if(partCv&&partCv.addEventListener)partCv.addEventListener('pointerdown',function(ev){
+    var r=partCv.getBoundingClientRect();
+    if(!r.width)return;
+    var lon=(ev.clientX-r.left)/r.width*360-180;
+    var lat=LAT_TOP-(ev.clientY-r.top)/r.height*(LAT_TOP-LAT_BOT);
+    setProbe(lon,lat);
+  });
+  $('latRange').addEventListener('input',updateCoriolis);
+  $('hemiN').addEventListener('click',function(){state.hemi=1;$('hemiN').setAttribute('aria-pressed','true');$('hemiS').setAttribute('aria-pressed','false');drawEkman();});
+  $('hemiS').addEventListener('click',function(){state.hemi=-1;$('hemiS').setAttribute('aria-pressed','true');$('hemiN').setAttribute('aria-pressed','false');drawEkman();});
+  $('windRange').addEventListener('input',function(){state.windDir=parseFloat(this.value);drawEkman();});
+  if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',function(){sizeCanvases();drawBase();});
+}
+state.particles=makeParticles(1600,20261214);
+buildTables();bind();sizeCanvases();drawBase();updateCoriolis();drawEkman();
+setProbe(state.probe.lon,state.probe.lat);
+if(pctx&&typeof requestAnimationFrame!=='undefined')rafId=requestAnimationFrame(frame);
+
+window.__app={
+  OMEGA:OMEGA,GYRES:GYRES,JETS:JETS,CURRENTS:CURRENTS,LAND:LAND,state:state,
+  wrapLon:wrapLon,coriolisF:coriolisF,inertialPeriodHours:inertialPeriodHours,ekman:ekman,
+  velocityAt:velocityAt,isLand:isLand,pointInPoly:pointInPoly,smoothWindow:smoothWindow,
+  mulberry32:mulberry32,spawnParticle:spawnParticle,makeParticles:makeParticles,
+  stepParticles:stepParticles,gridVelocity:gridVelocity,buildGrid:buildGrid,speedColor:speedColor,setProbe:setProbe,dirName:dirName
+};
+})();
+</script></body></html>
